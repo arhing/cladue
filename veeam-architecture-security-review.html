@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Veeam Architecture Security Review — Mazda 2026/4</title>
+<style>
+  :root {
+    --veeam-green: #00b336;
+    --veeam-dark: #005f4b;
+    --ink: #1a2330;
+    --muted: #5b6774;
+    --paper: #ffffff;
+    --bg: #f4f6f8;
+    --line: #dde3e9;
+    --crit: #c62828;
+    --crit-bg: #fdecea;
+    --high: #e65100;
+    --high-bg: #fff3e0;
+    --med: #b28704;
+    --med-bg: #fdf6e3;
+    --ok: #1b7a3d;
+    --ok-bg: #e8f5e9;
+    --info-bg: #e8f1fb;
+    --info: #1a5fa8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+    line-height: 1.6;
+  }
+  .page { max-width: 1080px; margin: 0 auto; padding: 0 24px 64px; }
+
+  /* ---------- header ---------- */
+  header {
+    background: linear-gradient(135deg, #062c26 0%, #0b4a3c 55%, #00733a 100%);
+    color: #fff;
+    padding: 44px 24px 36px;
+    margin-bottom: 32px;
+  }
+  header .inner { max-width: 1080px; margin: 0 auto; }
+  header .eyebrow {
+    text-transform: uppercase; letter-spacing: .14em; font-size: .78rem;
+    color: #9fe0b8; margin-bottom: 10px;
+  }
+  header h1 { font-size: 1.9rem; font-weight: 700; margin-bottom: 8px; }
+  header .sub { color: #cfe9d8; font-size: 1rem; max-width: 760px; }
+  header .meta { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 10px; }
+  header .meta span {
+    background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.25);
+    border-radius: 999px; padding: 3px 14px; font-size: .8rem;
+  }
+
+  /* ---------- sections ---------- */
+  section { margin-bottom: 40px; }
+  h2 {
+    font-size: 1.35rem; color: var(--veeam-dark);
+    border-bottom: 3px solid var(--veeam-green);
+    padding-bottom: 6px; margin-bottom: 18px;
+  }
+  h3 { font-size: 1.05rem; margin: 18px 0 8px; color: var(--ink); }
+  p { margin-bottom: 12px; }
+  .card {
+    background: var(--paper); border: 1px solid var(--line);
+    border-radius: 10px; padding: 20px 24px; box-shadow: 0 1px 3px rgba(16,24,40,.06);
+  }
+
+  /* ---------- badges ---------- */
+  .badge {
+    display: inline-block; font-size: .72rem; font-weight: 700;
+    text-transform: uppercase; letter-spacing: .05em;
+    border-radius: 999px; padding: 2px 10px; vertical-align: middle;
+  }
+  .badge.crit { color: var(--crit); background: var(--crit-bg); }
+  .badge.high { color: var(--high); background: var(--high-bg); }
+  .badge.med  { color: var(--med);  background: var(--med-bg); }
+  .badge.ok   { color: var(--ok);   background: var(--ok-bg); }
+  .badge.info { color: var(--info); background: var(--info-bg); }
+
+  /* ---------- summary tiles ---------- */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin-top: 16px; }
+  .tile { background: var(--paper); border: 1px solid var(--line); border-left: 5px solid var(--veeam-green); border-radius: 8px; padding: 14px 16px; }
+  .tile.bad { border-left-color: var(--crit); }
+  .tile.warn { border-left-color: var(--high); }
+  .tile b { display: block; font-size: .95rem; margin-bottom: 4px; }
+  .tile small { color: var(--muted); }
+
+  /* ---------- tables ---------- */
+  .tablewrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; background: var(--paper); font-size: .92rem; }
+  th, td { border: 1px solid var(--line); padding: 9px 12px; text-align: left; vertical-align: top; }
+  th { background: #eef3f0; color: var(--veeam-dark); font-weight: 700; white-space: nowrap; }
+  tr:nth-child(even) td { background: #fafbfc; }
+  td.center, th.center { text-align: center; }
+
+  /* ---------- findings ---------- */
+  .finding { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 16px; overflow: hidden; }
+  .finding .head {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 12px 20px; background: #f7f9fa; border-bottom: 1px solid var(--line);
+  }
+  .finding .head .num {
+    background: var(--veeam-dark); color: #fff; border-radius: 6px;
+    font-weight: 700; font-size: .85rem; padding: 2px 9px;
+  }
+  .finding .head b { font-size: 1rem; }
+  .finding .body { padding: 16px 20px; }
+  .finding .body .label { font-weight: 700; color: var(--veeam-dark); font-size: .82rem; text-transform: uppercase; letter-spacing: .06em; margin-top: 10px; }
+  .finding ul { margin: 6px 0 6px 22px; }
+  .finding li { margin-bottom: 4px; }
+
+  /* ---------- roadmap ---------- */
+  .roadmap { counter-reset: step; list-style: none; }
+  .roadmap li {
+    background: var(--paper); border: 1px solid var(--line); border-radius: 8px;
+    margin-bottom: 10px; padding: 12px 16px 12px 58px; position: relative;
+  }
+  .roadmap li::before {
+    counter-increment: step; content: counter(step);
+    position: absolute; left: 14px; top: 12px;
+    width: 30px; height: 30px; border-radius: 50%;
+    background: var(--veeam-green); color: #fff; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .roadmap li b { color: var(--veeam-dark); }
+
+  /* ---------- diagram ---------- */
+  .diagramwrap { overflow-x: auto; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .diagramwrap svg { min-width: 960px; width: 100%; height: auto; display: block; }
+  .legend { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 10px; font-size: .85rem; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .sw { width: 22px; height: 12px; border-radius: 3px; display: inline-block; }
+
+  /* ---------- checklist ---------- */
+  .check li { list-style: none; margin-bottom: 7px; padding-left: 28px; position: relative; }
+  .check li::before {
+    content: "✔"; position: absolute; left: 2px; top: 0;
+    color: var(--veeam-green); font-weight: 700;
+  }
+
+  footer { color: var(--muted); font-size: .8rem; border-top: 1px solid var(--line); padding-top: 16px; margin-top: 48px; }
+  code { background: #eef1f4; border-radius: 4px; padding: 1px 6px; font-size: .88em; }
+
+  @media print {
+    header { background: var(--veeam-dark) !important; -webkit-print-color-adjust: exact; }
+    .card, .finding, .tile { box-shadow: none; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="inner">
+    <div class="eyebrow">Veeam Architecture Security Review</div>
+    <h1>Mazda Backup &amp; BCP Environment — Secure Design Assessment</h1>
+    <div class="sub">Analysis of the Hiroshima / Takamatsu / Azure / OCVS–OCI data-protection architecture (design revision 2026/4),
+      with a gap analysis against the 3-2-1-1-0 rule and a prioritized secure target design.</div>
+    <div class="meta">
+      <span>Scope: G3 &amp; G2 virtualization platforms, OCVS, Azure Blob, OCI</span>
+      <span>Framework: Veeam 3-2-1-1-0 &amp; VBR Security Best Practices</span>
+      <span>Date: 2026-07-06</span>
+    </div>
+  </div>
+</header>
+
+<div class="page">
+
+<!-- ======================= EXEC SUMMARY ======================= -->
+<section>
+  <h2>1. Executive Summary</h2>
+  <div class="card">
+    <p>The current design is a sound classic <b>3-2-1</b> layout for the G3 platform: a local first backup in Hiroshima,
+       a 24-hour-RPO backup copy to Takamatsu for BCP, and an immutable copy in Azure Blob. That skeleton is correct and worth keeping.</p>
+    <p>The principal risks are that <b>immutability exists only in the cloud tier</b>, the <b>G2 platform and OCVS do not actually
+       meet 3-2-1</b>, and the design does not address hardening of the <b>backup control plane</b> (the Veeam Backup Servers themselves) —
+       which is what modern ransomware attacks target first. If the Hiroshima VBR server is compromised, both on-premises backup copies
+       can be deleted through the product itself, leaving only the Azure copy and a recovery time far beyond any realistic RTO.</p>
+  </div>
+  <div class="tiles">
+    <div class="tile bad"><b>On-prem repositories mutable</b><small>A compromised VBR can delete both the Hiroshima and Takamatsu copies.</small></div>
+    <div class="tile bad"><b>G2: snapshots ≠ backups</b><small>Array snapshots + storage copy give no independent, immutable restore points.</small></div>
+    <div class="tile warn"><b>OCVS single copy</b><small>One backup, same cloud, same tenancy — 3-2-1 not met.</small></div>
+    <div class="tile warn"><b>Control plane unhardened</b><small>No MFA / Four-Eyes / domain isolation defined for the three VBR servers.</small></div>
+    <div class="tile"><b>3-2-1 skeleton is right (G3)</b><small>Keep the Hiroshima → Takamatsu → Azure flow; harden each tier.</small></div>
+    <div class="tile"><b>Veeam ONE already owned</b><small>Enable ransomware/change-rate alarms — quick win at zero cost.</small></div>
+  </div>
+</section>
+
+<!-- ======================= CURRENT STATE ======================= -->
+<section>
+  <h2>2. Current-State Overview</h2>
+  <div class="tablewrap">
+  <table>
+    <tr>
+      <th>Platform / Site</th><th>Protection method</th><th>Copies</th><th>Offsite</th><th>Immutable</th><th>Verified (0 errors)</th><th>Status</th>
+    </tr>
+    <tr>
+      <td><b>G3 — Hiroshima</b> (vSAN / ESXi)</td>
+      <td>VBR backup → local repo; backup copy → Takamatsu (RPO 24h); tier → Azure Blob (immutable)</td>
+      <td class="center">3</td><td class="center">✔</td>
+      <td class="center">Cloud only</td><td class="center">✘ (no SureBackup)</td>
+      <td><span class="badge high">Partial</span></td>
+    </tr>
+    <tr>
+      <td><b>G2 — Hiroshima</b> (legacy ESXi)</td>
+      <td>Array snapshot → storage copy → Takamatsu; BCP recovery from replicated snapshot</td>
+      <td class="center">Snapshots only</td><td class="center">△ (paired array)</td>
+      <td class="center">✘</td><td class="center">✘</td>
+      <td><span class="badge crit">Not protected</span></td>
+    </tr>
+    <tr>
+      <td><b>OCVS</b> (Oracle Cloud VMware Solution)</td>
+      <td>Dedicated VBR in OCVS → backup → OCI Backup Storage</td>
+      <td class="center">1</td><td class="center">✘ (same cloud/tenancy)</td>
+      <td class="center">✘</td><td class="center">✘</td>
+      <td><span class="badge crit">3-2-1 not met</span></td>
+    </tr>
+    <tr>
+      <td><b>Takamatsu</b> (BCP site)</td>
+      <td>Second backup repo + BCP Auto Recovery Tool + Veeam BCP backup server → recovery to ESXi</td>
+      <td class="center">—</td><td class="center">—</td>
+      <td class="center">✘</td><td class="center">✘ (no Secure Restore)</td>
+      <td><span class="badge high">Partial</span></td>
+    </tr>
+  </table>
+  </div>
+</section>
+
+<!-- ======================= FINDINGS ======================= -->
+<section>
+  <h2>3. Gap Analysis &amp; Recommendations</h2>
+
+  <div class="finding">
+    <div class="head"><span class="num">F-01</span><b>On-premises repositories are not immutable</b><span class="badge crit">Critical</span></div>
+    <div class="body">
+      <div class="label">Risk</div>
+      <p>The Hiroshima "First Backup" and Takamatsu "Second Backup" repositories appear to be plain disk storage. An attacker who
+         compromises the Hiroshima Veeam Backup Server can delete <b>both</b> on-premises copies through the product itself — the backup
+         copy job's credentials reach Takamatsu. Azure Blob would then be the only surviving copy; restoring an entire site from cloud
+         object storage will far exceed any realistic RTO.</p>
+      <div class="label">Recommendation</div>
+      <ul>
+        <li>Deploy <b>Veeam Hardened Repositories</b> (Linux, XFS with the immutability flag) at <b>both</b> Hiroshima and Takamatsu.</li>
+        <li>Use single-use credentials during registration, disable root SSH after deployment, keep the repo off the domain.</li>
+        <li>Set the immutability window ≥ operational retention needs (typically 7–30 days).</li>
+        <li>This is the single highest-impact improvement available in this design.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="finding">
+    <div class="head"><span class="num">F-02</span><b>G2 platform relies on storage snapshots, not backups</b><span class="badge crit">Critical</span></div>
+    <div class="body">
+      <div class="label">Risk</div>
+      <p>Array snapshots live on the same storage system (or a paired array reachable with replicated credentials), replicate corruption
+         and ransomware encryption events, and provide no application consistency or independent restore-point chain. G2 currently has
+         <b>zero</b> immutable copies and zero independent offsite copies.</p>
+      <div class="label">Recommendation</div>
+      <ul>
+        <li>Bring G2 VMs under VBR protection (VBR supports older ESXi releases; if the hypervisor is too old, use <b>Veeam Agents</b> in-guest).</li>
+        <li>At minimum, tier a copy of G2 data into the same immutable Azure Blob target.</li>
+        <li>If G2 is scheduled for decommissioning, obtain a written, dated risk acceptance from the business owner.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="finding">
+    <div class="head"><span class="num">F-03</span><b>OCVS meets neither 3-2-1 nor immutability</b><span class="badge crit">Critical</span></div>
+    <div class="body">
+      <div class="label">Risk</div>
+      <p>OCVS workloads are backed up once, to OCI Backup Storage in the same cloud and (presumably) the same tenancy and credential
+         domain. A tenancy compromise loses production and backups together.</p>
+      <div class="label">Recommendation</div>
+      <ul>
+        <li>Use OCI Object Storage with <b>locked Retention Rules</b> for immutability.</li>
+        <li>Place the bucket in a <b>separate compartment</b> with a dedicated IAM policy the OCVS administrators cannot modify.</li>
+        <li>Add a second copy: cross-region within OCI, or a backup copy to Takamatsu / Azure.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="finding">
+    <div class="head"><span class="num">F-04</span><b>Backup control plane (3× VBR) is not hardened</b><span class="badge high">High</span></div>
+    <div class="body">
+      <div class="label">Risk</div>
+      <p>There are three VBR servers (Hiroshima, Takamatsu BCP, OCVS). Domain-joined, single-admin backup servers are the #1 ransomware
+         kill path: one stolen admin credential ends the entire recovery capability.</p>
+      <div class="label">Recommendation</div>
+      <ul>
+        <li>Keep VBR servers <b>off the production Active Directory domain</b> (workgroup or a dedicated management forest).</li>
+        <li>Enable <b>MFA on the Veeam console</b>, apply RBAC least privilege, and enable <b>Four-Eyes Authorization</b> (v12.1+) so no single administrator can delete backups or lower immutability.</li>
+        <li>Use a dedicated vCenter service account limited to Veeam's documented required privileges — never a shared full vSphere admin.</li>
+        <li>Restrict management access to a jump host / PAW on a segregated management VLAN; no RDP from user networks.</li>
+        <li>Take an <b>encrypted configuration backup</b> of each VBR, stored on the hardened repository and in Azure.</li>
+        <li>Stay on the latest v12.x cumulative patch (Veeam has had critical CVEs, e.g. CVE-2023-27532, CVE-2024-40711 class).</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="finding">
+    <div class="head"><span class="num">F-05</span><b>Azure immutable tier: coverage and configuration unverified</b><span class="badge high">High</span></div>
+    <div class="body">
+      <div class="label">Risk</div>
+      <p>The arrow to Azure originates only from the Hiroshima first backup — G2 and OCVS are excluded. Governance-mode immutability
+         or a publicly reachable storage account would weaken the "last line of defense".</p>
+      <div class="label">Recommendation</div>
+      <ul>
+        <li>Confirm the immutable tier covers <b>all</b> protected workloads (add G2 and OCVS).</li>
+        <li>Configure SOBR capacity tier / direct object repository with <b>immutability in Compliance mode</b> (Governance mode can be bypassed by privileged Azure roles).</li>
+        <li>Dedicated storage account, public access disabled, <b>Private Endpoint or ExpressRoute</b> connectivity.</li>
+        <li>Azure credentials stored only in Veeam, not shared with any other system.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="finding">
+    <div class="head"><span class="num">F-06</span><b>No malware detection or clean-recovery gate in the BCP workflow</b><span class="badge high">High</span></div>
+    <div class="body">
+      <div class="label">Risk</div>
+      <p>The BCP Auto Recovery Tool automates restores at Takamatsu — excellent for RTO, dangerous if it faithfully restores infected VMs
+         back into the recovery environment.</p>
+      <div class="label">Recommendation</div>
+      <ul>
+        <li>Enable VBR <b>inline malware / entropy detection</b> (v12.1+) and Veeam ONE suspicious-activity alarms (abnormal change rate is a strong early ransomware signal — you already own Veeam ONE).</li>
+        <li>Build <b>Secure Restore</b> (AV scan during restore) or a staged-restore step into the BCP Auto Recovery Tool's workflow.</li>
+        <li>Add <b>SureBackup</b> jobs at Takamatsu to automatically verify that second copies boot and respond — this delivers the "0 errors" in 3-2-1-1-0 and doubles as continuous DR testing.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="finding">
+    <div class="head"><span class="num">F-07</span><b>No encryption strategy defined (at rest / in flight)</b><span class="badge med">Medium</span></div>
+    <div class="body">
+      <div class="label">Risk</div>
+      <p>Backup data crossing the Hiroshima–Takamatsu WAN and leaving to Azure/OCI is exposed to interception and offline attack if
+         media or accounts are compromised.</p>
+      <div class="label">Recommendation</div>
+      <ul>
+        <li>Enable <b>job-level encryption</b> at least for the backup copy to Takamatsu and everything sent to Azure / OCI.</li>
+        <li>Enable Veeam <b>network traffic encryption</b> on the inter-site WAN rule.</li>
+        <li>Manage keys via KMS (VBR v12.1+ supports <b>KMIP</b>); record recovery passwords outside the backup system — an encrypted backup with a lost key is a self-inflicted ransomware event.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="finding">
+    <div class="head"><span class="num">F-08</span><b>Flat 24-hour RPO for all workloads</b><span class="badge med">Medium</span></div>
+    <div class="body">
+      <div class="label">Risk</div>
+      <p>A single 24h RPO to the DR site means up to a full day of data loss for every system, including the most critical ones.</p>
+      <div class="label">Recommendation</div>
+      <ul>
+        <li>Classify workloads into tiers; keep RPO 24h as the default tier.</li>
+        <li>For Tier-1 applications, run the backup copy in <b>immediate copy mode</b>, or use <b>Veeam CDP / replication</b> for the handful of VMs where hours matter.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= TARGET ARCHITECTURE ======================= -->
+<section>
+  <h2>4. Secure Target Architecture</h2>
+  <p>The flow topology is unchanged — the security properties of each tier are upgraded. Green = immutable/hardened tier,
+     amber = hardened control plane, dashed = verification &amp; detection controls.</p>
+
+  <div class="diagramwrap">
+  <svg viewBox="0 0 1180 640" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial, sans-serif">
+    <defs>
+      <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#00733a"/>
+      </marker>
+      <marker id="arrowGrey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#8a97a5"/>
+      </marker>
+    </defs>
+
+    <!-- ===== Site containers ===== -->
+    <rect x="20"  y="150" width="520" height="330" rx="14" fill="#f2f8f4" stroke="#7fbf9a" stroke-width="1.5"/>
+    <text x="40" y="182" font-size="19" font-weight="700" fill="#0b4a3c">Hiroshima (Production)</text>
+
+    <rect x="580" y="150" width="380" height="330" rx="14" fill="#f2f8f4" stroke="#7fbf9a" stroke-width="1.5"/>
+    <text x="600" y="182" font-size="19" font-weight="700" fill="#0b4a3c">Takamatsu (BCP)</text>
+
+    <rect x="580" y="30" width="380" height="95" rx="14" fill="#eef4fb" stroke="#8fb4d9" stroke-width="1.5"/>
+    <text x="600" y="60" font-size="17" font-weight="700" fill="#1a5fa8">Azure</text>
+
+    <rect x="20" y="510" width="940" height="110" rx="14" fill="#eef4fb" stroke="#8fb4d9" stroke-width="1.5"/>
+    <text x="40" y="540" font-size="17" font-weight="700" fill="#1a5fa8">Oracle Cloud — OCVS / OCI</text>
+
+    <!-- ===== Hiroshima internals ===== -->
+    <rect x="40" y="205" width="180" height="105" rx="8" fill="#ffffff" stroke="#b9c4cf"/>
+    <text x="130" y="232" font-size="14" font-weight="700" text-anchor="middle">G3 vSAN / ESXi</text>
+    <text x="130" y="252" font-size="12" text-anchor="middle" fill="#5b6774">production VMs</text>
+    <text x="130" y="278" font-size="12" text-anchor="middle" fill="#0b4a3c">+ G2 workloads migrated</text>
+    <text x="130" y="295" font-size="12" text-anchor="middle" fill="#0b4a3c">under VBR (F-02)</text>
+
+    <rect x="40" y="340" width="180" height="90" rx="8" fill="#fff7e8" stroke="#e0a63e"/>
+    <text x="130" y="366" font-size="14" font-weight="700" text-anchor="middle" fill="#8a5a00">VBR #1 + Veeam ONE</text>
+    <text x="130" y="386" font-size="11.5" text-anchor="middle" fill="#8a5a00">off-domain · MFA · Four-Eyes</text>
+    <text x="130" y="403" font-size="11.5" text-anchor="middle" fill="#8a5a00">RBAC · patched · config backup</text>
+    <text x="130" y="420" font-size="11.5" text-anchor="middle" fill="#8a5a00">inline malware detection</text>
+
+    <rect x="310" y="220" width="200" height="110" rx="8" fill="#e8f5e9" stroke="#1b7a3d" stroke-width="2"/>
+    <text x="410" y="248" font-size="14" font-weight="700" text-anchor="middle" fill="#1b7a3d">First Backup</text>
+    <text x="410" y="268" font-size="12.5" text-anchor="middle" fill="#1b7a3d">Hardened Repository</text>
+    <text x="410" y="286" font-size="12.5" text-anchor="middle" fill="#1b7a3d">Linux XFS · immutable 7–30d</text>
+    <text x="410" y="304" font-size="12.5" text-anchor="middle" fill="#1b7a3d">no domain · no root SSH</text>
+
+    <!-- ===== Takamatsu internals ===== -->
+    <rect x="610" y="220" width="200" height="110" rx="8" fill="#e8f5e9" stroke="#1b7a3d" stroke-width="2"/>
+    <text x="710" y="248" font-size="14" font-weight="700" text-anchor="middle" fill="#1b7a3d">Second Backup</text>
+    <text x="710" y="268" font-size="12.5" text-anchor="middle" fill="#1b7a3d">Hardened Repository</text>
+    <text x="710" y="286" font-size="12.5" text-anchor="middle" fill="#1b7a3d">immutable · independent</text>
+    <text x="710" y="304" font-size="12.5" text-anchor="middle" fill="#1b7a3d">credentials from Hiroshima</text>
+
+    <rect x="610" y="360" width="150" height="90" rx="8" fill="#fff7e8" stroke="#e0a63e"/>
+    <text x="685" y="388" font-size="13.5" font-weight="700" text-anchor="middle" fill="#8a5a00">VBR #2 (BCP)</text>
+    <text x="685" y="407" font-size="11.5" text-anchor="middle" fill="#8a5a00">off-domain · MFA</text>
+    <text x="685" y="424" font-size="11.5" text-anchor="middle" fill="#8a5a00">Four-Eyes · KMS</text>
+
+    <rect x="785" y="360" width="155" height="90" rx="8" fill="#ffffff" stroke="#b9c4cf"/>
+    <text x="862" y="386" font-size="13.5" font-weight="700" text-anchor="middle">Recovery ESXi</text>
+    <text x="862" y="406" font-size="11.5" text-anchor="middle" fill="#5b6774">BCP Auto Recovery Tool</text>
+    <text x="862" y="423" font-size="11.5" text-anchor="middle" fill="#c62828">+ Secure Restore gate</text>
+
+    <!-- ===== Azure internals ===== -->
+    <rect x="640" y="66" width="290" height="46" rx="8" fill="#e8f5e9" stroke="#1b7a3d" stroke-width="2"/>
+    <text x="785" y="85" font-size="13" font-weight="700" text-anchor="middle" fill="#1b7a3d">Azure Blob — Compliance-mode immutability</text>
+    <text x="785" y="103" font-size="11.5" text-anchor="middle" fill="#1b7a3d">private endpoint · dedicated account · covers G3 + G2 + OCVS</text>
+
+    <!-- ===== OCI internals ===== -->
+    <rect x="40" y="550" width="200" height="55" rx="8" fill="#ffffff" stroke="#b9c4cf"/>
+    <text x="140" y="573" font-size="13" font-weight="700" text-anchor="middle">OCVS VMs + VBR #3</text>
+    <text x="140" y="592" font-size="11.5" text-anchor="middle" fill="#8a5a00">hardened, MFA, off-domain</text>
+
+    <rect x="330" y="550" width="250" height="55" rx="8" fill="#e8f5e9" stroke="#1b7a3d" stroke-width="2"/>
+    <text x="455" y="573" font-size="13" font-weight="700" text-anchor="middle" fill="#1b7a3d">OCI Object Storage</text>
+    <text x="455" y="592" font-size="11.5" text-anchor="middle" fill="#1b7a3d">locked Retention Rules · isolated compartment</text>
+
+    <rect x="660" y="550" width="270" height="55" rx="8" fill="#ffffff" stroke="#1b7a3d" stroke-dasharray="6 4"/>
+    <text x="795" y="573" font-size="13" font-weight="700" text-anchor="middle" fill="#1b7a3d">2nd copy: OCI cross-region</text>
+    <text x="795" y="592" font-size="11.5" text-anchor="middle" fill="#5b6774">or backup copy to Takamatsu / Azure</text>
+
+    <!-- ===== Flows ===== -->
+    <!-- VMs -> First backup -->
+    <line x1="220" y1="257" x2="310" y2="262" stroke="#00733a" stroke-width="2.5" marker-end="url(#arrow)"/>
+    <text x="262" y="248" font-size="11.5" fill="#00733a" text-anchor="middle">Backup</text>
+
+    <!-- First backup -> Second backup -->
+    <line x1="510" y1="270" x2="610" y2="270" stroke="#00733a" stroke-width="2.5" marker-end="url(#arrow)"/>
+    <text x="560" y="258" font-size="11.5" fill="#00733a" text-anchor="middle">Backup Copy</text>
+    <text x="560" y="292" font-size="10.5" fill="#c62828" text-anchor="middle">encrypted · RPO 24h</text>
+    <text x="560" y="306" font-size="10.5" fill="#c62828" text-anchor="middle">(Tier-1: immediate)</text>
+
+    <!-- First backup -> Azure -->
+    <line x1="440" y1="220" x2="655" y2="112" stroke="#00733a" stroke-width="2.5" marker-end="url(#arrow)"/>
+    <text x="520" y="158" font-size="11.5" fill="#00733a">Offload / Copy tier (encrypted)</text>
+
+    <!-- Second backup -> recovery ESXi -->
+    <line x1="770" y1="330" x2="850" y2="360" stroke="#00733a" stroke-width="2.5" marker-end="url(#arrow)"/>
+    <text x="835" y="340" font-size="11" fill="#00733a">restore</text>
+
+    <!-- SureBackup dashed loop -->
+    <path d="M 685 360 C 660 345, 665 335, 680 330" fill="none" stroke="#8a97a5" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#arrowGrey)"/>
+    <text x="596" y="345" font-size="10.5" fill="#8a97a5">SureBackup verify</text>
+
+    <!-- OCVS -> OCI -->
+    <line x1="240" y1="577" x2="330" y2="577" stroke="#00733a" stroke-width="2.5" marker-end="url(#arrow)"/>
+    <text x="285" y="568" font-size="11" fill="#00733a" text-anchor="middle">Backup</text>
+
+    <!-- OCI -> 2nd copy -->
+    <line x1="580" y1="577" x2="660" y2="577" stroke="#00733a" stroke-width="2.5" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+    <text x="620" y="568" font-size="11" fill="#00733a" text-anchor="middle">Copy</text>
+  </svg>
+  </div>
+  <div class="legend">
+    <span><span class="sw" style="background:#e8f5e9;border:2px solid #1b7a3d"></span> Immutable / hardened storage tier</span>
+    <span><span class="sw" style="background:#fff7e8;border:1px solid #e0a63e"></span> Hardened Veeam control plane</span>
+    <span><span class="sw" style="background:#fff;border:1.5px dashed #8a97a5"></span> Verification / new component</span>
+  </div>
+</section>
+
+<!-- ======================= 3-2-1-1-0 ======================= -->
+<section>
+  <h2>5. 3-2-1-1-0 Compliance — Current vs. Target</h2>
+  <div class="tablewrap">
+  <table>
+    <tr><th>Rule element</th><th>G3 current</th><th>G2 current</th><th>OCVS current</th><th>Target (all platforms)</th></tr>
+    <tr>
+      <td><b>3</b> copies of data</td>
+      <td class="center"><span class="badge ok">Yes</span></td>
+      <td class="center"><span class="badge crit">No</span></td>
+      <td class="center"><span class="badge crit">No (1)</span></td>
+      <td>Production + first backup + second copy (+ cloud tier)</td>
+    </tr>
+    <tr>
+      <td><b>2</b> different media</td>
+      <td class="center"><span class="badge ok">Yes</span></td>
+      <td class="center"><span class="badge crit">No</span></td>
+      <td class="center"><span class="badge med">Weak</span></td>
+      <td>Block repo + object storage (Azure / OCI)</td>
+    </tr>
+    <tr>
+      <td><b>1</b> copy offsite</td>
+      <td class="center"><span class="badge ok">Yes</span></td>
+      <td class="center"><span class="badge med">Array pair only</span></td>
+      <td class="center"><span class="badge crit">No</span></td>
+      <td>Takamatsu and/or cross-region cloud</td>
+    </tr>
+    <tr>
+      <td><b>1</b> copy immutable / offline</td>
+      <td class="center"><span class="badge med">Cloud only</span></td>
+      <td class="center"><span class="badge crit">No</span></td>
+      <td class="center"><span class="badge crit">No</span></td>
+      <td>Hardened repos on-prem <b>and</b> Compliance-mode cloud immutability</td>
+    </tr>
+    <tr>
+      <td><b>0</b> errors (verified restores)</td>
+      <td class="center"><span class="badge crit">No</span></td>
+      <td class="center"><span class="badge crit">No</span></td>
+      <td class="center"><span class="badge crit">No</span></td>
+      <td>SureBackup at Takamatsu + Secure Restore gate + health checks</td>
+    </tr>
+  </table>
+  </div>
+</section>
+
+<!-- ======================= ROADMAP ======================= -->
+<section>
+  <h2>6. Prioritized Implementation Roadmap</h2>
+  <ol class="roadmap">
+    <li><b>Hardened (immutable) repositories at Hiroshima and Takamatsu</b> — removes the "compromise VBR, delete everything" scenario. <span class="badge crit">P1</span></li>
+    <li><b>VBR hardening</b> on all three servers: off-domain, console MFA, Four-Eyes Authorization, least-privilege service accounts, latest patches, encrypted configuration backups. <span class="badge crit">P1</span></li>
+    <li><b>Fix OCVS</b>: locked Retention Rules in an isolated OCI compartment + a second copy (cross-region or to Takamatsu/Azure). <span class="badge crit">P1</span></li>
+    <li><b>Bring G2 under real backup</b> (VBR or Veeam Agents) with a copy to the immutable tier — or a written, dated risk acceptance if decommissioning is imminent. <span class="badge high">P2</span></li>
+    <li><b>Azure Blob in Compliance mode over private connectivity</b>, dedicated storage account, coverage extended to all platforms. <span class="badge high">P2</span></li>
+    <li><b>Detection &amp; clean recovery</b>: inline malware detection, Veeam ONE ransomware alarms, Secure Restore in the BCP Auto Recovery workflow, SureBackup verification jobs. <span class="badge high">P2</span></li>
+    <li><b>Encryption everywhere</b>: job-level + network traffic encryption, KMIP/KMS key management, recovery passwords escrowed offline. <span class="badge med">P3</span></li>
+    <li><b>Tiered RPO</b>: immediate-mode backup copy or CDP/replication for Tier-1 workloads; keep 24h as the default tier. <span class="badge med">P3</span></li>
+  </ol>
+</section>
+
+<!-- ======================= CHECKLIST ======================= -->
+<section>
+  <h2>7. Operational Hardening Checklist</h2>
+  <div class="card">
+    <ul class="check">
+      <li>VBR servers off the production AD domain; management access only via jump host / PAW on a dedicated VLAN.</li>
+      <li>MFA enforced on every Veeam console; RBAC roles reviewed quarterly; Four-Eyes Authorization enabled.</li>
+      <li>Hardened repository: XFS immutability verified, single-use credentials rotated out, root SSH disabled, time sync locked (immutability depends on it).</li>
+      <li>Backup encryption enabled with keys in KMS (KMIP); recovery passwords stored in an offline escrow.</li>
+      <li>Encrypted VBR configuration backups scheduled to the hardened repo and cloud tier — test a config restore once per quarter.</li>
+      <li>Inline malware detection and Veeam ONE change-rate / ransomware alarms enabled; alerts forwarded to SIEM via syslog.</li>
+      <li>SureBackup jobs verifying Tier-1 restore points at Takamatsu on every copy cycle; full BCP drill at least twice a year.</li>
+      <li>Secure Restore (AV scan) mandatory in the BCP Auto Recovery Tool before any VM is powered on in the recovery network.</li>
+      <li>Patch SLA for Veeam components (VBR, ONE, agents): critical CVEs within 7 days.</li>
+      <li>Immutability windows and retention documented and matched: cloud Compliance-mode ≥ on-prem hardened-repo window ≥ 7–30 days.</li>
+    </ul>
+  </div>
+</section>
+
+<footer>
+  Veeam Architecture Security Review — Mazda environment (design revision 2026/4). Prepared 2026-07-06.
+  Recommendations reference Veeam Backup &amp; Replication v12.x security best practices and the 3-2-1-1-0 rule.
+</footer>
+
+</div>
+</body>
+</html>
